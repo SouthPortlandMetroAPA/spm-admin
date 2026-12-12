@@ -5186,6 +5186,7 @@ tr.ehq-team-row.expanded + tr.ehq-player-detail { display: table-row; }
       <div class="card" style="margin-bottom:14px">
         <h2 style="margin:0 0 6px;">On the no-contact list</h2>
         <div id="blList"><p class="hint">Loading…</p></div>
+        <div style="margin-top:10px"><button type="button" class="btn btn-outline btn-sm" id="blSlate2Copy">Copy member numbers for Slate 2</button> <span class="hint" id="blSlate2Said"></span></div>
       </div>
 
       <div class="card">
@@ -6790,7 +6791,7 @@ tr.ehq-team-row.expanded + tr.ehq-player-detail { display: table-row; }
 const APP_NAME_BASE = 'Slate';
 const IS_PREPROD    = /\/preprod\//.test(location.pathname);
 const APP_NAME      = IS_PREPROD ? APP_NAME_BASE + '-preprod' : APP_NAME_BASE;
-const APP_VERSION = '3.469';  // matches apa_core.apps.Slate (or Slate-preprod under /preprod/)
+const APP_VERSION = '3.470';  // matches apa_core.apps.Slate (or Slate-preprod under /preprod/)
 const APP_PHASE   = 'Phase 1';
 const APP_TAGLINE = 'Supabase-backed';   // suffix on the footer line
 
@@ -23934,6 +23935,7 @@ async function blInit() {
   if (!add.dataset.wired) {
     add.addEventListener('click', blAdd);
     document.getElementById('blPullOutreachBtn').addEventListener('click', blPullFromOutreach);
+    document.getElementById('blSlate2Copy').addEventListener('click', blCopyForSlate2);
     const p = document.getElementById('blPerson');
     p.addEventListener('input', () => {
       _bl.picked = null;
@@ -24039,10 +24041,25 @@ async function blPullFromOutreach() {
   }
 }
 
+// Slate 2 (the offline Match Fees, on the operator's own computer) can't reach this database. It takes the no-contact list pasted:
+// a heading line with today's date, so it can tell how old the copy is, then one 8-digit member number per line. Only the
+// members' blocks: an email-only block doesn't stop a text here either. If the list didn't load, nothing is copied: an empty
+// copy would tell Slate 2 nobody is on it.
+async function blCopyForSlate2() {
+  const said = document.getElementById('blSlate2Said');
+  if (!Array.isArray(window._blSlate2)) { said.textContent = 'The no-contact list did not load, so nothing was copied. Reload this tab and try again.'; return; }
+  const mns = [...new Set(window._blSlate2.map(dncKey).filter(m => /^\d{8}$/.test(m)))].sort();
+  const d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const text = ['Slate 2 no-contact list · ' + day, ...mns].join('\n') + '\n';
+  try { await navigator.clipboard.writeText(text); said.textContent = 'Copied ' + mns.length + ' member numbers. Paste them into Slate 2.'; }
+  catch (e) { said.textContent = 'That did not copy. Press the button again.'; }
+}
 async function blReload() {
+  window._blSlate2 = null;
   let bans = [], log = [];
   try {
     bans = await sb('GET', 'email_blocklist?active=eq.true&select=id,member_number,email,reason,added_by,added_at&order=added_at.desc');
+    window._blSlate2 = (bans || []).map(b => b.member_number).filter(Boolean);
   } catch (e) {}
   /* resolve member names for person-bans */
   const mns = [...new Set(bans.map(b => b.member_number).filter(Boolean))];
