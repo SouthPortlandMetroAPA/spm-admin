@@ -7584,7 +7584,7 @@ tr.ehq-team-row.expanded + tr.ehq-player-detail { display: table-row; }
 const APP_NAME_BASE = 'Slate';
 const IS_PREPROD    = /\/preprod\//.test(location.pathname);
 const APP_NAME      = IS_PREPROD ? APP_NAME_BASE + '-preprod' : APP_NAME_BASE;
-const APP_VERSION = '3.474';  // matches apa_core.apps.Slate (or Slate-preprod under /preprod/)
+const APP_VERSION = '3.475';  // matches apa_core.apps.Slate (or Slate-preprod under /preprod/)
 const APP_PHASE   = 'Phase 1';
 const APP_TAGLINE = 'Supabase-backed';   // suffix on the footer line
 
@@ -17972,10 +17972,11 @@ async function ccFetch() {
     /* night_of_play, team_id and session_id were always on the row; the old
        select simply omitted them, so the card could not show a day and the
        division could not be derived. */
-    'requests?select=id,kind,member_number,email,requester_name,status,days,max_teams,formats,areas,preferred_area,about,team_id,team_name,team_number,session_id,night_of_play,team_format,sl8_min,sl8_max,sl9_min,sl9_max,looking_for,cancel_reason,created_at&order=created_at.desc&limit=500',
+    'requests?select=id,kind,member_number,email,requester_name,status,days,max_teams,formats,areas,preferred_area,about,team_id,team_name,team_number,session_id,night_of_play,team_format,sl8_min,sl8_max,sl9_min,sl9_max,looking_for,cancel_reason,created_at,made,rev,division,location&status=not.in.(deleted,ended)&or=(status.neq.open,ends_on.is.null,ends_on.gte.'
+      + new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }) + ')&order=created_at.desc&limit=500',
     null, CC_R) || [];
 }
-function ccSig(rows) { return rows.length + ':' + rows.map(r => r.id + (r.status || '')).join(','); }
+function ccSig(rows) { return rows.length + ':' + rows.map(r => r.id + (r.status || '') + '.' + (r.rev || '')).join(','); }
 function ccRel(ts) {
   if (!ts) return '';
   const s = (Date.now() - new Date(ts).getTime()) / 1000;
@@ -18021,10 +18022,10 @@ async function ccLoadDivisions(rows) {
     teams.forEach(t => { if (byId[t.division_id]) _ccDivMap[t.id] = byId[t.division_id]; });
   } catch (e) { /* division is an enrichment; the list still renders without it */ }
 }
-function ccDivOf(r) { return (r && r.team_id && _ccDivMap[r.team_id]) || null; }
+function ccDivOf(r) { return (r && r.team_id && _ccDivMap[r.team_id]) || (r && r.division ? { division_number: r.division, name: '' } : null); }
 function ccDivLabel(r) {
   const d = ccDivOf(r);
-  return d ? (d.division_number + ' · ' + (d.name || '')) : '';
+  return d ? (d.division_number + (d.name ? ' · ' + d.name : '')) : '';
 }
 
 /* Does this request's skill range CONTAIN the chosen level, in either format?
@@ -18128,7 +18129,7 @@ function ccClearFilters() {
    while this tab sits open. */
 function ccTextCaptain(id) {
   const r = (_ccRows || []).find(x => x.id === id);
-  if (!r) return;
+  if (!r || r.made) return;
   if (typeof dncIsBlocked === 'function' && dncIsBlocked(r.member_number)) {
     alert('That captain is on the no-contact list.');
     return;
@@ -18145,7 +18146,7 @@ function ccTextCaptain(id) {
 
 function ccCard(r, mmap) {
   const p = mmap[String(r.member_number)] || null;
-  const nm = r.requester_name || (p ? [p.first_name, p.last_name].filter(Boolean).join(' ').trim() : '') || '(no name on file)';
+  const nm = r.requester_name || (p ? [p.first_name, p.last_name].filter(Boolean).join(' ').trim() : '') || (r.made ? '' : '(no name on file)');
   const cancelled = r.status === 'cancelled';
   const closed = r.status === 'closed' || cancelled;
   const isTeam = r.kind === 'seeking_team';
@@ -18159,20 +18160,20 @@ function ccCard(r, mmap) {
       + (r.about ? '<div class="cc-kv"><b>About:</b> ' + esc(r.about) + '</div>' : '');
   } else {
     const divLbl = ccDivLabel(r);
-    body = '<div class="cc-kv"><b>Team:</b> ' + esc(r.team_name || ('Team ' + (r.team_number || '?'))) + '</div>'
+    body = '<div class="cc-kv"><b>Team:</b> ' + esc(r.team_name || ('Team ' + (r.team_number || '?'))) + (r.made ? ' (' + esc(r.team_number || '?') + ')' + (r.location ? ' &middot; <b>Location:</b> ' + esc(r.location) : '') : '') + '</div>'
       + '<div class="cc-kv"><b>Day:</b> ' + esc(r.night_of_play || '—')
         + ' &middot; <b>Division:</b> ' + esc(divLbl || '—') + '</div>'
       + '<div class="cc-kv"><b>8-Ball:</b> ' + esc(ccRange(r.sl8_min, r.sl8_max)) + ' &middot; <b>9-Ball:</b> ' + esc(ccRange(r.sl9_min, r.sl9_max)) + '</div>'
       + (r.looking_for ? '<div class="cc-kv"><b>Looking for:</b> ' + esc(r.looking_for) + '</div>' : '');
   }
   if (cancelled) body += '<div class="cc-kv" style="color:#b3021f"><b>Cancelled by player:</b> ' + esc(r.cancel_reason || '(no reason given)') + '</div>';
-  const meta = '<span class="cc-who">' + esc(nm) + '</span> <span class="cc-sub">&middot; APA #' + esc(r.member_number || '?')
+  const meta = '<span class="cc-who">' + esc(nm) + '</span> <span class="cc-sub">' + (r.made ? '' : '&middot; APA #' + esc(r.member_number || '?'))
     + ' &middot; <a class="cc-mail" href="mailto:' + esc(r.email) + '">' + esc(r.email) + '</a> &middot; ' + esc(ccRel(r.created_at)) + '</span>';
   /* Text is offered only for a captain request, and only when the no-contact
      list allows it. A blocked captain gets the standard chip rather than a
      button that would refuse on click. */
   let txt = '';
-  if (!isTeam) {
+  if (!isTeam && !r.made) {
     if (typeof dncIsBlocked === 'function' && dncIsBlocked(r.member_number)) {
       txt = (typeof dncChipHtml === 'function') ? dncChipHtml('text')
           : '<span class="cc-sub">no contact</span>';
@@ -18190,7 +18191,7 @@ function ccCard(r, mmap) {
   const act = txt + (closed
     ? '<button class="btn btn-outline btn-sm" onclick="ccSetStatus(' + r.id + ',\'open\')">Reopen</button>'
     : '<button class="btn btn-sm" onclick="ccSetStatus(' + r.id + ',\'closed\')">Mark handled</button>')
-    + '<button class="btn btn-danger btn-sm cc-del" title="Permanently delete this request" onclick="ccDelete(' + r.id + ',this)">Delete</button>';
+    + '<button class="btn btn-danger btn-sm cc-del" title="Delete this request. The new Slate can restore it" onclick="ccDelete(' + r.id + ',this)">Delete</button>';
   return '<div class="cc-r cc-' + (closed ? 'closed' : (isTeam ? 'team' : 'player')) + '">'
     + '<div class="cc-top"><div class="cc-main">' + tag + '<div class="cc-body">' + body + '</div><div class="cc-metaline">' + meta + '</div></div>'
     + '<div class="cc-right">' + act + '</div></div></div>';
@@ -18231,9 +18232,9 @@ async function ccSetStatus(id, status) {
 // Permanent hard-delete of a request row (operator worklist, irreversible → strong confirm).
 async function ccDelete(id, btn) {
   const r = (_ccRows || []).find(x => x.id === id);
-  const who = r ? ((r.requester_name || 'APA #' + (r.member_number || '?')) + ' — ' + (r.kind === 'seeking_team' ? 'wants a team' : 'wants a player')) : ('request #' + id);
-  if (!confirm('Permanently delete this request?\n\n' + who + '\n\nThis removes the row for good and cannot be undone.')) return;
-  try { if (btn) { btn.disabled = true; btn.textContent = 'Deleting…'; } await sb('DELETE', 'requests?id=eq.' + id, null, CC_W); await ccReload(); }
+  const who = r ? ((r.requester_name || (r.made ? r.email : 'APA #' + (r.member_number || '?'))) + ' — ' + (r.kind === 'seeking_team' ? 'wants a team' : 'wants a player')) : ('request #' + id);
+  if (!confirm('Delete this request?\n\n' + who + '\n\nYou can restore it on the ShipMate tab of the new Slate.')) return;
+  try { if (btn) { btn.disabled = true; btn.textContent = 'Deleting…'; } await sb('PATCH', 'requests?id=eq.' + id, { status: 'deleted' }, CC_W); await ccReload(); }
   catch (e) { alert('Could not delete: ' + (e.message || e)); if (btn) { btn.disabled = false; btn.textContent = 'Delete'; } }
 }
 async function ccReload() { const rows = await ccFetch(); _ccSig = ccSig(rows); await ccRender(rows); }
